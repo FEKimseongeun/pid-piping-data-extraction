@@ -5,6 +5,21 @@ from pidmini.steps import step1_text_classifier, step2_add_extracted, step3_fina
 
 def run_pipeline(pdf, text, page, log_widget):
     try:
+        # Extract PDF to TXT files if PDF provided
+        import os
+        if pdf and os.path.isfile(pdf):
+            log_widget.insert(tk.END, "PDF 텍스트 추출 중...\n")
+            log_widget.update_idletasks()
+
+            from pidmini.pdf import extract_pdf_to_txt
+            import pidmini.cfg as cfg
+
+            txt_folder = extract_pdf_to_txt(pdf)
+            cfg.INPUT_FOLDER = txt_folder
+
+            log_widget.insert(tk.END, f"→ {txt_folder}에 추출 완료\n\n")
+            log_widget.update_idletasks()
+
         out1 = step1_text_classifier()
         out2 = step2_add_extracted(pdf, text, page, out1)
         out3 = step3_final_output(out2)

@@ -3,6 +3,10 @@ import torch
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 from . import cfg
 
+# TensorFlow 사용 비활성화 (PyTorch만 사용)
+os.environ["USE_TF"] = "0"
+os.environ["USE_TORCH"] = "1"
+
 def load_device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

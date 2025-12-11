@@ -45,3 +45,67 @@ def find_ref_clip(doc, ref_text: str, ref_page: int, nth: int = 1, pad: float = 
     idx = min(idx, len(rects) - 1)
     clip = pad_rect(rects[idx], pad)
     return rect_to_relative(clip, page)
+
+def extract_pdf_to_txt(pdf_path: str, output_folder: Optional[str] = None) -> str:
+    """
+    Extract text from each page of a PDF to separate TXT files.
+
+    Args:
+        pdf_path: Path to input PDF file
+        output_folder: Optional output folder. If None, creates temp folder.
+
+    Returns:
+        str: Path to folder containing extracted TXT files (1.txt, 2.txt, ...)
+
+    Raises:
+        FileNotFoundError: If PDF doesn't exist
+        ValueError: If PDF has no pages
+    """
+    import os
+    import tempfile
+
+    # Validate PDF exists
+    if not os.path.isfile(pdf_path):
+        raise FileNotFoundError(f"PDF file not found: {pdf_path}")
+
+    # Create output folder if not provided
+    if output_folder is None:
+        temp_base = tempfile.gettempdir()
+        output_folder = os.path.join(temp_base, f"pid_extract_{os.getpid()}")
+
+    os.makedirs(output_folder, exist_ok=True)
+
+    # Open PDF document
+    try:
+        doc = fitz.open(pdf_path)
+    except Exception as e:
+        raise ValueError(f"Cannot open PDF file: {e}")
+
+    try:
+        # Validate PDF has pages
+        if doc.page_count == 0:
+            raise ValueError("PDF has 0 pages")
+
+        # Extract text from each page
+        for page_num in range(doc.page_count):
+            page = doc.load_page(page_num)
+
+            # Extract text from page
+            try:
+                text = page.get_text("text")
+            except Exception as e:
+                # If extraction fails, create empty file with error comment
+                text = f"# Error extracting page {page_num + 1}: {e}\n"
+
+            # Save to TXT file (1-indexed naming: 1.txt, 2.txt, ...)
+            txt_filename = f"{page_num + 1}.txt"
+            txt_path = os.path.join(output_folder, txt_filename)
+
+            with open(txt_path, "w", encoding="utf-8", errors="ignore") as f:
+                f.write(text)
+
+        return output_folder
+
+    finally:
+        # Always close the document
+        doc.close()

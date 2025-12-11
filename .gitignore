@@ -2,3 +2,8 @@ models
 test_file
 .venv
 .idea
+.__pycache__
+__pycache__
+pidmini/__pycache__
+pidmini/best_deberta_pid_model.zip
+nul

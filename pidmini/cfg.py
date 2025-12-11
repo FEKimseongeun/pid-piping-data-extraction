@@ -1,6 +1,7 @@
 import os
 
 # ===== 경로/파일 =====
+# INPUT_FOLDER: 기본 경로 (런타임에 PDF 추출 시 동적 변경됨)
 INPUT_FOLDER = r"C:\temp_ai\txt"
 OUTPUT_DIR   = r"C:\temp_ai"
 
