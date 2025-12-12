@@ -1,5 +1,5 @@
 import sys
-from pidmini.steps import step1_text_classifier, step2_add_extracted, step3_final_output
+from pidmini.steps import step1_text_classifier, step2_add_extracted, step3_final_output, step4_post_processing
 
 def main():
     if len(sys.argv) != 4:
@@ -15,8 +15,9 @@ def main():
     out1 = step1_text_classifier()
     out2 = step2_add_extracted(pdf_path, ref_text, ref_page, out1)
     out3 = step3_final_output(out2)
+    out4 = step4_post_processing(out3)
     print("\n=== 파이프라인 완료 ===")
-    print("최종 파일:", out3)
+    print("최종 파일:", out4)
 
 if __name__ == "__main__":
     main()

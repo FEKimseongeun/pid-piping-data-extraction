@@ -17,6 +17,7 @@ from .pdf import (
     rect_from_relative,  # 상대좌표 → 각 페이지 절대좌표
     pad_rect             # (옵션) 클립에 여유 패딩
 )
+from .pattern_learning import post_process_with_patterns
 
 # ---------- 공통 유틸 ----------
 def _txt_files(folder: str) -> List[str]:
@@ -262,3 +263,162 @@ def step3_final_output(input_excel: str) -> str:
 
     print(f"✅ STEP3 완료: '{cfg.STEP3_EXCEL}'")
     return cfg.STEP3_EXCEL
+
+
+# ---------- STEP4: 패턴 학습 기반 후처리 ----------
+def step4_post_processing(input_excel: str) -> str:
+    """
+    패턴 학습 기반 후처리:
+    1) LINE, EQT 카테고리의 상위 N개 데이터에서 패턴 학습
+    2) 학습된 패턴으로 전체 데이터 재검증
+    3) 패턴에 매칭되지 않는 데이터는 TEXT로 재분류
+    4) 재분류된 데이터와 통계를 포함한 최종 엑셀 생성
+    """
+    print("\n=== STEP4: 패턴 학습 기반 후처리 ===")
+
+    # 전체 데이터 로드
+    try:
+        df_all = pd.read_excel(input_excel, sheet_name="ALL")
+        print(f"입력 파일: {input_excel}")
+        print(f"총 데이터 수: {len(df_all)}")
+    except Exception as e:
+        print(f"[오류] 데이터 로드 실패: {e}")
+        return cfg.STEP4_EXCEL
+
+    # 원본 분류 통계
+    print("\n📊 원본 분류 통계:")
+    original_stats = df_all['Classification'].value_counts()
+    for cls, count in original_stats.items():
+        print(f"  {cls}: {count}")
+
+    # 패턴 학습 및 재검증 대상 카테고리
+    target_categories = ['LINE', 'EQT']
+    all_stats = {}
+
+    refined_dfs = []
+
+    for category in target_categories:
+        df_cat = df_all[df_all['Classification'] == category].copy()
+
+        if len(df_cat) == 0:
+            print(f"\n[{category}] 데이터가 없어 스킵합니다.")
+            continue
+
+        # 패턴 학습 및 재검증
+        df_refined, stats = post_process_with_patterns(
+            df_cat,
+            category=category,
+            text_column='Text',
+            top_n=cfg.PATTERN_TOP_N,
+            min_frequency=cfg.PATTERN_MIN_FREQUENCY,
+            min_pattern_coverage=cfg.PATTERN_MIN_COVERAGE
+        )
+
+        refined_dfs.append(df_refined)
+        all_stats[category] = stats
+
+    # 재검증하지 않은 카테고리 (PID_NO, TEXT) 추가
+    for category in ['PID_NO', 'TEXT']:
+        df_cat = df_all[df_all['Classification'] == category].copy()
+        if len(df_cat) > 0:
+            df_cat['PatternMatched'] = True  # 기본적으로 True
+            df_cat['OriginalClassification'] = category
+            refined_dfs.append(df_cat)
+
+    # 모든 데이터 통합
+    if refined_dfs:
+        df_final = pd.concat(refined_dfs, ignore_index=True)
+    else:
+        print("[경고] 처리된 데이터가 없습니다.")
+        df_final = df_all.copy()
+        df_final['PatternMatched'] = True
+        df_final['OriginalClassification'] = df_final['Classification']
+
+    # 정렬
+    df_final = df_final.sort_values(['Source', 'Classification'])
+
+    # 컬럼 순서 조정
+    priority = [
+        'Text', 'Source', 'Classification', 'OriginalClassification',
+        'PatternMatched', 'Label', 'Confidence', 'ExtractedText', 'RejectionReason'
+    ]
+    cols = [c for c in priority if c in df_final.columns] + \
+           [c for c in df_final.columns if c not in priority]
+    df_final = df_final[cols]
+
+    # 최종 분류 통계
+    print("\n✅ 최종 분류 통계:")
+    final_stats = df_final['Classification'].value_counts()
+    for cls, count in final_stats.items():
+        print(f"  {cls}: {count}")
+
+    # 재분류 통계
+    reclassified = df_final[df_final['Classification'] != df_final.get('OriginalClassification', df_final['Classification'])]
+    if len(reclassified) > 0:
+        print(f"\n🔄 재분류된 데이터: {len(reclassified)}건")
+        reclass_stats = reclassified['OriginalClassification'].value_counts()
+        for orig_cls, count in reclass_stats.items():
+            print(f"  {orig_cls} → TEXT: {count}건")
+
+    # 엑셀 저장
+    os.makedirs(os.path.dirname(cfg.STEP4_EXCEL), exist_ok=True)
+
+    with pd.ExcelWriter(cfg.STEP4_EXCEL, engine="xlsxwriter") as w:
+        # ALL 시트
+        df_final.to_excel(w, sheet_name="ALL", index=False)
+
+        # 카테고리별 시트
+        for category in ['LINE', 'PID_NO', 'EQT', 'TEXT']:
+            df_cat = df_final[df_final['Classification'] == category]
+            if not df_cat.empty:
+                df_cat.to_excel(w, sheet_name=category, index=False)
+
+        # 통계 시트
+        stats_data = []
+        for cls, count in final_stats.items():
+            original_count = original_stats.get(cls, 0)
+            stats_data.append({
+                'Classification': cls,
+                'Original_Count': original_count,
+                'Final_Count': count,
+                'Change': count - original_count,
+                'Percentage': round(count / len(df_final) * 100, 2)
+            })
+
+        pd.DataFrame(stats_data).to_excel(w, sheet_name="Statistics", index=False)
+
+        # 패턴 학습 통계 시트
+        pattern_stats_data = []
+        for category, stats in all_stats.items():
+            pattern_stats_data.append({
+                'Category': category,
+                'Total_Texts': stats.get('total_texts', 0),
+                'Unique_Patterns': stats.get('total_unique_patterns', 0),
+                'Coverage_Count': stats.get('coverage_count', 0),
+                'Coverage_Ratio': round(stats.get('coverage_ratio', 0) * 100, 2),
+                'Accepted': stats.get('accepted_count', 0),
+                'Rejected': stats.get('rejected_count', 0),
+                'Acceptance_Rate': round(stats.get('acceptance_rate', 0) * 100, 2)
+            })
+
+            # 상위 패턴 추가
+            if 'top_patterns' in stats:
+                for i, (pattern, freq) in enumerate(stats['top_patterns'][:10], 1):
+                    pattern_stats_data.append({
+                        'Category': f"{category}_Pattern_{i}",
+                        'Pattern': pattern,
+                        'Frequency': freq
+                    })
+
+        if pattern_stats_data:
+            pd.DataFrame(pattern_stats_data).to_excel(w, sheet_name="Pattern_Stats", index=False)
+
+        # 거부된 데이터 시트 (재분류된 데이터)
+        if len(reclassified) > 0:
+            reclassified.to_excel(w, sheet_name="Reclassified", index=False)
+
+    print(f"\n✅ STEP4 완료: '{cfg.STEP4_EXCEL}'")
+    print(f"   - 총 데이터: {len(df_final)}건")
+    print(f"   - 재분류: {len(reclassified)}건")
+
+    return cfg.STEP4_EXCEL

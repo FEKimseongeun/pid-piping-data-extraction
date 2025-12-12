@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox
 import threading
-from pidmini.steps import step1_text_classifier, step2_add_extracted, step3_final_output
+from pidmini.steps import step1_text_classifier, step2_add_extracted, step3_final_output, step4_post_processing
 
 def run_pipeline(pdf, text, page, log_widget):
     try:
@@ -23,7 +23,8 @@ def run_pipeline(pdf, text, page, log_widget):
         out1 = step1_text_classifier()
         out2 = step2_add_extracted(pdf, text, page, out1)
         out3 = step3_final_output(out2)
-        log_widget.insert(tk.END, f"\n✅ 완료! 결과 파일: {out3}\n")
+        out4 = step4_post_processing(out3)
+        log_widget.insert(tk.END, f"\n✅ 완료! 최종 파일: {out4}\n")
     except Exception as e:
         import traceback
         log_widget.insert(tk.END, f"\n❌ 오류: {e}\n{traceback.format_exc()}\n")
